@@ -57,9 +57,12 @@ public func sh(_ exe: String, _ args: [String]) throws -> (code: Int32, output: 
     let pipe = Pipe()
     p.standardOutput = pipe
     p.standardError = pipe
+    // A termination handler rather than waitUntilExit(), which can hang when called off the main thread.
+    let exited = DispatchSemaphore(value: 0)
+    p.terminationHandler = { _ in exited.signal() }
     try p.run()
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    p.waitUntilExit()
+    exited.wait()
     return (p.terminationStatus, String(decoding: data, as: UTF8.self))
 }
 

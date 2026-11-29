@@ -10,7 +10,6 @@ final class UpdateTests: AppTestCase {
 
     override func tearDown() {
         server?.terminate()
-        server?.waitUntilExit()
         super.tearDown()
     }
 

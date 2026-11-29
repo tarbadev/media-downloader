@@ -36,6 +36,11 @@ public final class ProcessRunner: @unchecked Sendable {
             p.standardOutput = out
             p.standardError = err
             p.standardInput = FileHandle.nullDevice
+            // Done once the process has exited and both pipes are drained. (Not `waitUntilExit()`: from a
+            // background thread it can miss the exit and block forever.)
+            let group = DispatchGroup()
+            group.enter()
+            p.terminationHandler = { _ in group.leave() }
             do {
                 try p.run()
             } catch {
@@ -47,7 +52,6 @@ public final class ProcessRunner: @unchecked Sendable {
             }
             setCurrent(p)
 
-            let group = DispatchGroup()
             for (pipe, handler) in [(out, onStdout), (err, onStderr)] {
                 group.enter()
                 DispatchQueue.global().async {
@@ -56,7 +60,6 @@ public final class ProcessRunner: @unchecked Sendable {
                 }
             }
             group.notify(queue: .global()) {
-                p.waitUntilExit()
                 self.setCurrent(nil)
                 let code = p.terminationStatus
                 queue.async { cont.resume(returning: code) }
