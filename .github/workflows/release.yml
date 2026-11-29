@@ -1,0 +1,27 @@
+# Push a tag like v1.2.0 to build the app for Apple Silicon and Intel and publish a GitHub release.
+# Installed copies of the app pick up the new release automatically the next time they open.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          for arch in arm64 x86_64; do
+            VERSION="${GITHUB_REF_NAME#v}" ARCH="$arch" UPDATE_REPO="$GITHUB_REPOSITORY" ./build.sh
+          done
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/Media-Downloader-*.zip --title "$GITHUB_REF_NAME" --generate-notes
