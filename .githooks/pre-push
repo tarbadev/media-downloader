@@ -1,0 +1,47 @@
+#!/bin/bash
+# Before anything is pushed to main: build the app and run the whole test suite, including the real-YouTube
+# end-to-end tests that CI can't run (YouTube blocks GitHub's machines). Aborts the push if anything fails.
+#
+# Enable once per clone:  git config core.hooksPath .githooks
+# Skip in an emergency:   git push --no-verify
+set -euo pipefail
+
+zero=0000000000000000000000000000000000000000
+pushing_main=""
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  if [[ "$remote_ref" == "refs/heads/main" && "$local_sha" != "$zero" ]]; then pushing_main="$local_sha"; fi
+done
+[[ -z "$pushing_main" ]] && exit 0
+
+cd "$(git rev-parse --show-toplevel)"
+
+# The tests run on the working tree, so it must be exactly what's being pushed.
+if [[ "$(git rev-parse HEAD)" != "$pushing_main" ]]; then
+  echo "pre-push: you're pushing a commit that isn't checked out; check it out first so it can be tested." >&2
+  exit 1
+fi
+if ! git diff --quiet HEAD --; then
+  echo "pre-push: commit or stash your changes first (the tests run on the working tree)." >&2
+  exit 1
+fi
+
+arch=$(uname -m)
+log=$(mktemp -t media-downloader-pre-push)
+started=$SECONDS
+echo "pre-push: building and running all tests before pushing to main (a few minutes)…"
+
+if ! ARCH="$arch" ./build.sh >"$log" 2>&1; then
+  tail -30 "$log" >&2
+  echo "pre-push: build failed, push aborted. Full log: $log" >&2
+  exit 1
+fi
+
+if APP_PATH="dist/$arch/Media Downloader.app" APP_ARCH="$arch" REQUIRE_ALL_TESTS=1 NSUnbufferedIO=YES \
+   swift test >>"$log" 2>&1; then
+  passed=$(grep -cE "^Test Case .* passed" "$log" || true)
+  echo "pre-push: all $passed tests passed in $((SECONDS - started)) s ✓"
+else
+  grep -E "error: |^Test Case .* failed" "$log" | head -40 >&2 || true
+  echo "pre-push: tests failed, push aborted. Full log: $log (skip with: git push --no-verify)" >&2
+  exit 1
+fi

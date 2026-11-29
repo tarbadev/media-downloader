@@ -111,8 +111,16 @@ class AppTestCase: XCTestCase {
         support = try makeTempDir(self, "support")
     }
 
+    /// Tests that need the internet (GitHub). `E2E_NETWORK=0` skips them.
     func requireNetwork() throws {
-        try TestEnv.require(TestEnv.env["E2E_NETWORK"] != "0", "network tests disabled (E2E_NETWORK=0)")
+        try TestEnv.skipIfDisabled("E2E_NETWORK", "network tests disabled")
+    }
+
+    /// Tests that download from YouTube. `E2E_YOUTUBE=0` skips them: YouTube blocks CI machines, so they run
+    /// on a home connection instead (the pre-push hook).
+    func requireYouTube() throws {
+        try requireNetwork()
+        try TestEnv.skipIfDisabled("E2E_YOUTUBE", "YouTube tests disabled")
     }
 
     func download(_ url: String, mode: Mode, extra: [String] = [], timeout: TimeInterval = 300) async throws -> AppRun {

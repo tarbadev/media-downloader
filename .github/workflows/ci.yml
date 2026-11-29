@@ -1,5 +1,6 @@
-# Every push to main: build, run the whole test suite (unit, integration and end-to-end against the built
-# app), and if everything passes, tag and publish the next version as a GitHub release. Installed copies of
+# Every push to main: build, run the test suite (unit, integration and end-to-end against the built app),
+# and if everything passes, tag and publish the next version as a GitHub release. The real-YouTube download
+# tests can't run here (YouTube blocks CI machines): the pre-push hook runs them before every push to main. Installed copies of
 # the app pick it up automatically the next time they open.
 #
 # Version bump: patch by default. Put "[minor]" or "[major]" in the commit message for bigger bumps, or
@@ -62,6 +63,9 @@ jobs:
           APP_PATH: dist/arm64/Media Downloader.app
           APP_ARCH: arm64
           EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+          # YouTube blocks GitHub's machines; the YouTube download tests run in the pre-push hook instead
+          # (.githooks/pre-push), on a home connection, before anything reaches main.
+          E2E_YOUTUBE: "0"
         run: swift test --filter EndToEndTests
 
       - name: Build for Intel

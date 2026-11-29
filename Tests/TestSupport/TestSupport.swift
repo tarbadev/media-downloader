@@ -17,6 +17,12 @@ public enum TestEnv {
         throw XCTSkip(message)
     }
 
+    /// Tests switched off on purpose (e.g. `E2E_YOUTUBE=0` in CI, where YouTube blocks the machines) are
+    /// skipped even under REQUIRE_ALL_TESTS.
+    public static func skipIfDisabled(_ flag: String, _ message: String) throws {
+        if env[flag] == "0" { throw XCTSkip("\(message) (\(flag)=0)") }
+    }
+
     struct RequirementError: Error, CustomStringConvertible {
         let message: String
         var description: String { "Missing test prerequisite (REQUIRE_ALL_TESTS=1): \(message)" }

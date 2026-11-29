@@ -51,13 +51,23 @@ Both modes:
 
 ## Releases are automatic
 
-Every push to `main` runs the [CI workflow](.github/workflows/ci.yml) on a macOS runner:
+**Before a push to `main` leaves your Mac**, the [pre-push hook](.githooks/pre-push) builds the app and runs
+the whole test suite, including real YouTube downloads, and aborts the push if anything fails (a few
+minutes; `git push --no-verify` skips it). Enable it once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The YouTube tests run there because YouTube blocks GitHub's machines ("Sign in to confirm you're not a bot").
+
+**Then** every push to `main` runs the [CI workflow](.github/workflows/ci.yml) on a macOS runner:
 
 1. Builds the app for Apple Silicon (fetching the latest yt-dlp, ffmpeg and deno).
 2. Runs the unit and integration tests (`Tests/MediaDownloaderCoreTests`).
-3. Runs the end-to-end tests against the built app (`Tests/EndToEndTests`): real YouTube downloads in both
-   modes, checked with Apple's media framework, plus cancel, error messages, first launch, yt-dlp
-   self-update, and the app updating itself from a local fake release.
+3. Runs the end-to-end tests against the built app (`Tests/EndToEndTests`), except the YouTube downloads:
+   bundle contents and signature, first launch, error messages, yt-dlp self-update, and the app updating
+   itself from a local fake release.
 4. Builds for Intel and runs the bundle and launch checks on it (through Rosetta).
 5. If everything passed, tags the next version and publishes the GitHub release. Installed apps update
    themselves from it.
@@ -78,7 +88,8 @@ swift test --filter MediaDownloaderCoreTests                                   #
 APP_PATH="dist/arm64/Media Downloader.app" swift test --filter EndToEndTests   # end-to-end (~2 min)
 ```
 
-End-to-end tests skip themselves without `APP_PATH`; `E2E_NETWORK=0` skips the ones that need the internet.
+End-to-end tests skip themselves without `APP_PATH`; `E2E_YOUTUBE=0` skips the YouTube downloads and
+`E2E_NETWORK=0` everything that needs the internet.
 In CI, `REQUIRE_ALL_TESTS=1` turns every skip into a failure so nothing goes untested before a release.
 
 Local builds are version `0.0.0`, so if opened normally they replace themselves with the latest release

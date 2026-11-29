@@ -18,7 +18,7 @@ final class DownloadTests: AppTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        try requireNetwork()
+        try requireYouTube()
     }
 
     func testAudioSongIsAHighQualityTaggedMP3() async throws {
@@ -99,6 +99,14 @@ final class DownloadTests: AppTestCase {
         for pattern in [support.path, app.appendingPathComponent("Contents/Resources/bin/ffmpeg").path] {
             XCTAssertNotEqual(try sh("/usr/bin/pgrep", ["-f", pattern]).code, 0, "process still running: \(pattern)")
         }
+    }
+}
+
+/// yt-dlp updating itself from GitHub at launch (needs the internet, not YouTube).
+final class ToolUpdateTests: AppTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        try requireNetwork()
     }
 
     func testYtdlpUpdatesItselfAtLaunch() async throws {
