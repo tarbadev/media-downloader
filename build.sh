@@ -10,7 +10,7 @@
 #   VERSION=1.2.3              # app version; the app auto-updates when a newer GitHub release exists
 #   UPDATE_REPO=owner/repo     # GitHub repo whose releases the app updates from ("" disables auto-update)
 #
-# Output: dist/Media Downloader.app and dist/Media-Downloader-<arch>.zip
+# Output: dist/<arch>/Media Downloader.app and dist/Media-Downloader-<arch>.zip
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -21,7 +21,7 @@ APP_NAME="Media Downloader"
 VENDOR="vendor"
 BUILD="build"
 DIST="dist"
-APP="$DIST/$APP_NAME.app"
+APP="$DIST/$ARCH/$APP_NAME.app"
 MIN_MACOS="13.0"
 
 case "$ARCH" in
@@ -38,7 +38,7 @@ fetch() { # url dest
   [ -s "$2" ] && return
   echo "Downloading $1"
   mkdir -p "$(dirname "$2")"
-  curl -sSfL -o "$2.tmp" "$1" && mv "$2.tmp" "$2"
+  curl -sSfL --retry 3 -o "$2.tmp" "$1" && mv "$2.tmp" "$2"
 }
 
 # --- 1. Third-party binaries --------------------------------------------------
@@ -67,10 +67,8 @@ mkdir -p "$BUILD" "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 objs=()
 for a in "${ARCHES[@]}"; do
   echo "Compiling for $a"
-  swiftc -O -swift-version 5 -parse-as-library \
-    -target "$a-apple-macos$MIN_MACOS" \
-    -o "$BUILD/MediaDownloader-$a" Sources/*.swift
-  objs+=("$BUILD/MediaDownloader-$a")
+  swift build --quiet -c release --triple "$a-apple-macosx$MIN_MACOS" --product MediaDownloader
+  objs+=("$(swift build -c release --triple "$a-apple-macosx$MIN_MACOS" --show-bin-path)/MediaDownloader")
 done
 lipo -create "${objs[@]}" -output "$APP/Contents/MacOS/MediaDownloader"
 
@@ -113,6 +111,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>
 </plist>
 EOF

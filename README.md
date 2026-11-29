@@ -49,28 +49,45 @@ Both modes:
 2. Open Media Downloader. The link is usually already filled in (otherwise click **Paste**).
 3. Pick **Audio (MP3)** or **Video**, click **Download**. When it's done, click **Show in Finder**.
 
-## Releasing a new version
+## Releases are automatic
+
+Every push to `main` runs the [CI workflow](.github/workflows/ci.yml) on a macOS runner:
+
+1. Builds the app for Apple Silicon (fetching the latest yt-dlp, ffmpeg and deno).
+2. Runs the unit and integration tests (`Tests/MediaDownloaderCoreTests`).
+3. Runs the end-to-end tests against the built app (`Tests/EndToEndTests`): real YouTube downloads in both
+   modes, checked with Apple's media framework, plus cancel, error messages, first launch, yt-dlp
+   self-update, and the app updating itself from a local fake release.
+4. Builds for Intel and runs the bundle and launch checks on it (through Rosetta).
+5. If everything passed, tags the next version and publishes the GitHub release. Installed apps update
+   themselves from it.
+
+The version goes up by a patch (`1.0.1` → `1.0.2`) by default. Put `[minor]` or `[major]` in the commit
+message for a bigger bump, or `[skip release]` to test without releasing. Pull requests are tested, never
+released. Pushes that only change Markdown files don't run CI.
+
+## Building and testing locally
+
+Requires Xcode.
 
 ```bash
-git tag v1.2.0 && git push origin v1.2.0
+./build.sh                  # Apple Silicon → dist/arm64/Media Downloader.app
+ARCH=x86_64 ./build.sh      # Intel         → dist/x86_64/Media Downloader.app
+
+swift test --filter MediaDownloaderCoreTests                                   # unit + integration (~10 s)
+APP_PATH="dist/arm64/Media Downloader.app" swift test --filter EndToEndTests   # end-to-end (~2 min)
 ```
 
-The [Release workflow](.github/workflows/release.yml) builds both architectures (fetching the latest yt-dlp,
-ffmpeg and deno) and publishes the release. Installed copies update themselves.
+End-to-end tests skip themselves without `APP_PATH`; `E2E_NETWORK=0` skips the ones that need the internet.
+In CI, `REQUIRE_ALL_TESTS=1` turns every skip into a failure so nothing goes untested before a release.
 
-## Building locally
+Local builds are version `0.0.0`, so if opened normally they replace themselves with the latest release
+(build with `UPDATE_REPO=` to disable that). Third-party binaries are cached in `vendor/`; delete it to fetch
+fresh copies.
 
-Requires Xcode or the Command Line Tools.
-
-```bash
-./build.sh                  # Apple Silicon
-ARCH=x86_64 ./build.sh      # Intel
-ARCH=universal ./build.sh   # both in one (bigger)
-```
-
-Output: `dist/Media Downloader.app` and `dist/Media-Downloader-<arch>.zip`. Local builds are version `0.0.0`, so
-they replace themselves with the latest release on first launch (set `UPDATE_REPO=` to disable that).
-Third-party binaries are cached in `vendor/`; delete it to fetch fresh copies.
+The code is split into `Sources/MediaDownloaderCore` (all the logic: yt-dlp/ffmpeg commands, output parsing,
+conversion, updates) and `Sources/MediaDownloaderApp` (the SwiftUI window). The app's test-only launch
+arguments are documented in `Sources/MediaDownloaderApp/TestHooks.swift`.
 
 ## Troubleshooting
 
@@ -78,7 +95,7 @@ Third-party binaries are cached in `vendor/`; delete it to fetch fresh copies.
 - Files the app manages live in `~/Library/Application Support/Media Downloader/`. Deleting that folder resets
   yt-dlp to the version bundled in the app.
 - Testing from a terminal:
-  `"dist/Media Downloader.app/Contents/MacOS/MediaDownloader" -autostartURL "<link>" -mode video -folder.video /tmp/test`
+  `"dist/arm64/Media Downloader.app/Contents/MacOS/MediaDownloader" -autostartURL "<link>" -mode video -folder.video /tmp/test`
   starts a download right away and prints the result.
 
 ## Credits

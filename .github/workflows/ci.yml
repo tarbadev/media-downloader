@@ -1,0 +1,83 @@
+# Every push to main: build, run the whole test suite (unit, integration and end-to-end against the built
+# app), and if everything passes, tag and publish the next version as a GitHub release. Installed copies of
+# the app pick it up automatically the next time they open.
+#
+# Version bump: patch by default. Put "[minor]" or "[major]" in the commit message for bigger bumps, or
+# "[skip release]" to test without releasing. Pull requests are tested but never released.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+  workflow_dispatch:
+
+# One run at a time, so two pushes can't compute the same version.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-release:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      REQUIRE_ALL_TESTS: "1"   # a missing prerequisite fails the run instead of skipping tests
+      REQUIRE_DENO: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # tags, for the version number
+
+      - name: Next version
+        id: version
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          last=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          major=${major:-0}; minor=${minor:-0}; patch=${patch:-0}
+          if [[ "$COMMIT_MESSAGE" == *"[major]"* ]]; then major=$((major + 1)); minor=0; patch=0
+          elif [[ "$COMMIT_MESSAGE" == *"[minor]"* ]]; then minor=$((minor + 1)); patch=0
+          else patch=$((patch + 1)); fi
+          echo "version=$major.$minor.$patch" >> "$GITHUB_OUTPUT"
+          echo "Last release: ${last:-none} → next: $major.$minor.$patch"
+
+      - name: Build for Apple Silicon
+        run: VERSION=${{ steps.version.outputs.version }} ARCH=arm64 UPDATE_REPO=$GITHUB_REPOSITORY ./build.sh
+
+      - name: Unit and integration tests
+        run: swift test --filter MediaDownloaderCoreTests
+
+      - name: End-to-end tests (Apple Silicon)
+        env:
+          APP_PATH: dist/arm64/Media Downloader.app
+          APP_ARCH: arm64
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+        run: swift test --filter EndToEndTests
+
+      - name: Build for Intel
+        run: VERSION=${{ steps.version.outputs.version }} ARCH=x86_64 UPDATE_REPO=$GITHUB_REPOSITORY ./build.sh
+
+      - name: End-to-end smoke tests (Intel, through Rosetta)
+        env:
+          APP_PATH: dist/x86_64/Media Downloader.app
+          APP_ARCH: x86_64
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then softwareupdate --install-rosetta --agree-to-license; fi
+          swift test --filter EndToEndTests.BundleTests
+
+      - name: Release
+        if: >-
+          github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+          !contains(github.event.head_commit.message, '[skip release]')
+        run: |
+          v="v${{ steps.version.outputs.version }}"
+          gh release create "$v" dist/Media-Downloader-arm64.zip dist/Media-Downloader-x86_64.zip \
+            --target "$GITHUB_SHA" --title "$v" --generate-notes
