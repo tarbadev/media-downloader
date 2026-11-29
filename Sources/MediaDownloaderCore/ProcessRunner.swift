@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Runs external commands one at a time, streaming their output line by line, and can interrupt the
@@ -79,11 +80,48 @@ public final class ProcessRunner: @unchecked Sendable {
         return code == 0 ? output : nil
     }
 
-    /// Asks the current command to stop (like Ctrl-C), then kills it if it's still running 3 s later.
+    /// Asks the current command and everything it started (yt-dlp runs ffmpeg) to stop, like Ctrl-C in a
+    /// terminal, then kills whatever is still running 3 s later.
     public func interrupt() {
         guard let p = currentProcess, p.isRunning else { return }
-        p.interrupt()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { if p.isRunning { p.terminate() } }
+        let tree = [p.processIdentifier] + Self.descendants(of: p.processIdentifier)
+        Self.signal(tree, SIGINT)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { Self.signal(tree, SIGTERM) }
+    }
+
+    /// Stops the current command right away (for app quit): Ctrl-C, then a kill if it hasn't exited within
+    /// `timeout`. Blocks until then.
+    public func stop(timeout: TimeInterval = 3) {
+        guard let p = currentProcess, p.isRunning else { return }
+        let tree = [p.processIdentifier] + Self.descendants(of: p.processIdentifier)
+        Self.signal(tree, SIGINT)
+        let deadline = Date().addingTimeInterval(timeout)
+        while tree.contains(where: Self.isAlive) && Date() < deadline { usleep(50_000) }
+        Self.signal(tree, SIGTERM)
+    }
+
+    /// All processes started (directly or not) by `pid`. Collected before signalling: once a parent exits,
+    /// its children are re-parented and can't be found this way anymore.
+    static func descendants(of pid: pid_t) -> [pid_t] {
+        var result: [pid_t] = []
+        var pending = [pid]
+        while let parent = pending.popLast() {
+            let estimate = proc_listchildpids(parent, nil, 0)
+            guard estimate > 0 else { continue }
+            var children = [pid_t](repeating: 0, count: Int(estimate) + 16)
+            let count = proc_listchildpids(parent, &children, Int32(children.count * MemoryLayout<pid_t>.size))
+            guard count > 0 else { continue }
+            let found = children.prefix(Int(count)).filter { $0 > 0 }
+            result += found
+            pending += found
+        }
+        return result
+    }
+
+    private static func isAlive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 }
+
+    private static func signal(_ pids: [pid_t], _ sig: Int32) {
+        for pid in pids where isAlive(pid) { kill(pid, sig) }
     }
 
     private static func readLines(from handle: FileHandle, _ emit: (String) -> Void) {

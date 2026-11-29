@@ -49,6 +49,35 @@ final class ProcessRunnerTests: XCTestCase {
         XCTAssertFalse(runner.isRunning)
     }
 
+    func testInterruptAlsoStopsWhatTheCommandStarted() async throws {
+        let dir = try makeTempDir(self)
+        let marker = dir.appendingPathComponent("child.pid")
+        let runner = ProcessRunner()
+        // A parent that ignores Ctrl-C and starts a long-running child (like yt-dlp running ffmpeg).
+        let script = "trap '' INT; /bin/sleep 300 & echo $! > '\(marker.path)'; wait"
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { runner.interrupt() }
+        let start = Date()
+        _ = await runner.run(URL(fileURLWithPath: "/bin/bash"), ["-c", script], queue: queue)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 8, "parent killed after the grace period")
+        let child = try XCTUnwrap(Int32(try String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNotEqual(kill(child, 0), 0, "child process was stopped too")
+    }
+
+    func testStopForQuitStopsTheWholeTreeBeforeReturning() async throws {
+        let dir = try makeTempDir(self)
+        let marker = dir.appendingPathComponent("child.pid")
+        let runner = ProcessRunner()
+        let task = Task { await runner.run(URL(fileURLWithPath: "/bin/bash"),
+                                           ["-c", "/bin/sleep 300 & echo $! > '\(marker.path)'; wait"], queue: queue) }
+        for _ in 0..<50 where !FileManager.default.fileExists(atPath: marker.path) { try await Task.sleep(nanoseconds: 50_000_000) }
+        let child = try XCTUnwrap(Int32(try String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        runner.stop(timeout: 2)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertNotEqual(kill(child, 0), 0, "child stopped")
+        _ = await task.value
+    }
+
     func testCaptureReturnsOutputOrNilOnFailureOrTimeout() async {
         let echo = await ProcessRunner.capture(URL(fileURLWithPath: "/bin/echo"), ["hi"], timeout: 10)
         XCTAssertEqual(echo, "hi\n")

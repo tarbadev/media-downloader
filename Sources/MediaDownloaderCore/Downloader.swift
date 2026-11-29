@@ -37,7 +37,7 @@ public struct DownloadRequest: Equatable, Sendable {
             "--ffmpeg-location", ffmpeg.path,
             "-P", folder.path,
             "-o", Self.outputTemplate,
-            "--print", "before_dl:ITEM\t%(playlist_index|)s\t%(n_entries|)s\t%(title)s",
+            "--print", "before_dl:ITEM\t%(playlist_index|)s\t%(n_entries|)s\t%(playlist_title|)s\t%(title)s",
             "--print", "after_move:SAVED\t%(vcodec|)s\t%(acodec|)s\t%(vbr,tbr|)s\t%(height|)s\t%(duration|)s\t%(filepath)s",
             "--progress-template", "download:PROGRESS\t%(info.vcodec)s\t%(progress._percent_str)s",
         ]
@@ -57,15 +57,16 @@ public struct DownloadRequest: Equatable, Sendable {
 
 /// One line of yt-dlp's stdout, as printed by the templates in `DownloadRequest.arguments`.
 public enum DownloaderEvent: Equatable, Sendable {
-    case item(index: Int?, total: Int?, title: String)
+    case item(index: Int?, total: Int?, playlist: String?, title: String)
     case progress(isAudioStream: Bool, fraction: Double)
     case saved(SavedFile)
 
     public static func parse(_ line: String) -> DownloaderEvent? {
         let parts = line.components(separatedBy: "\t")
         switch parts[0] {
-        case "ITEM" where parts.count >= 4:
-            return .item(index: Int(parts[1]), total: Int(parts[2]), title: parts[3...].joined(separator: "\t"))
+        case "ITEM" where parts.count >= 5:
+            return .item(index: Int(parts[1]), total: Int(parts[2]), playlist: parts[3].isEmpty ? nil : parts[3],
+                         title: parts[4...].joined(separator: "\t"))
         case "PROGRESS" where parts.count >= 3:
             let text = parts[2].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%", with: "")
             let fraction = min(max((Double(text) ?? 0) / 100, 0), 1)
@@ -99,8 +100,9 @@ public enum ProgressMath {
         return (Double(index - 1) + item) / Double(total)
     }
 
+    /// What a queue row shows under the title: which item of a playlist, or just that it's downloading.
     public static func status(mode: Mode, index: Int?, total: Int?, title: String) -> String {
-        guard let index, let total, total > 1 else { return title }
+        guard let index, let total, total > 1 else { return "Downloading…" }
         return "\(mode.noun.capitalized) \(index) of \(total) · \(title)"
     }
 }

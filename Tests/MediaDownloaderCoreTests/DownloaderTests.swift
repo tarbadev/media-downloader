@@ -62,9 +62,10 @@ final class DownloadRequestTests: XCTestCase {
 
 final class DownloaderEventTests: XCTestCase {
     func testParsesItemLines() {
-        XCTAssertEqual(DownloaderEvent.parse("ITEM\t3\t31\tEscargot"), .item(index: 3, total: 31, title: "Escargot"))
-        XCTAssertEqual(DownloaderEvent.parse("ITEM\t\t\tChien - Instru"), .item(index: nil, total: nil, title: "Chien - Instru"))
-        XCTAssertEqual(DownloaderEvent.parse("ITEM\t1\t2\tA\tB"), .item(index: 1, total: 2, title: "A\tB"))
+        XCTAssertEqual(DownloaderEvent.parse("ITEM\t3\t31\tSaska circus\tEscargot"),
+                       .item(index: 3, total: 31, playlist: "Saska circus", title: "Escargot"))
+        XCTAssertEqual(DownloaderEvent.parse("ITEM\t\t\t\tChien - Instru"), .item(index: nil, total: nil, playlist: nil, title: "Chien - Instru"))
+        XCTAssertEqual(DownloaderEvent.parse("ITEM\t1\t2\tP\tA\tB"), .item(index: 1, total: 2, playlist: "P", title: "A\tB"))
     }
 
     func testParsesProgressLines() {
@@ -86,6 +87,7 @@ final class DownloaderEventTests: XCTestCase {
         XCTAssertNil(DownloaderEvent.parse(""))
         XCTAssertNil(DownloaderEvent.parse("[download] Destination: x.webm"))
         XCTAssertNil(DownloaderEvent.parse("ITEM\t1"))
+        XCTAssertNil(DownloaderEvent.parse("ITEM\t1\t2\tTitle"), "old 4-field format")
         XCTAssertNil(DownloaderEvent.parse("SAVED\tvp9\t/x.mp4"))
     }
 
@@ -119,6 +121,7 @@ final class ProgressMathTests: XCTestCase {
     func testStatusText() {
         XCTAssertEqual(ProgressMath.status(mode: .audio, index: 3, total: 31, title: "Escargot"), "Song 3 of 31 · Escargot")
         XCTAssertEqual(ProgressMath.status(mode: .video, index: 1, total: 2, title: "Clip"), "Video 1 of 2 · Clip")
-        XCTAssertEqual(ProgressMath.status(mode: .video, index: nil, total: nil, title: "Clip"), "Clip")
+        XCTAssertEqual(ProgressMath.status(mode: .video, index: nil, total: nil, title: "Clip"), "Downloading…",
+                       "a single item's title is already the row's title")
     }
 }

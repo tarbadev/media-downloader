@@ -1,7 +1,14 @@
 # Media Downloader
 
 A tiny Mac app for downloading YouTube videos and music, made for non-technical users: paste a link, choose
-**Audio** or **Video**, click **Download**. It's a friendly front end for [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+**Audio** or **Video** and a folder, click **Add to Queue**. Add as many as you like; they download one after
+the other, or several at once. It's a friendly front end for [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+
+**The queue**: every link is a row showing its title, Audio/Video, the folder it goes to (the album folder once
+it's done), live progress ("Song 3 of 31 · Escargot", "Converting for Mac") and the result. Rows can be
+cancelled, retried, removed, or shown in Finder (double-click). **Parallel downloads** (1–6, in the footer)
+sets how many run at the same time. The queue is saved: it's still there after quitting, and downloads
+interrupted by quitting pick up where they left off on the next launch.
 
 **Audio (MP3)**: highest-quality audio converted to MP3 (VBR V0), with title/artist/album/track tags and cover art.
 
@@ -16,9 +23,10 @@ that plays in QuickTime, Photos, iPhone and over AirPlay:
 
 Both modes:
 - Albums & playlists go into their own folder with numbered items (`01 - Title.mp3`); single items go straight
-  into the chosen folder. Each mode remembers its own folder.
+  into the chosen folder. Each mode remembers its own default folder; each queued link keeps the one it was
+  added with.
 - A video link that happens to include `&list=…` downloads just that video.
-- The link is pre-filled from the clipboard.
+- The link is pre-filled from the clipboard; links can also be dragged onto the window.
 - Everything is bundled (yt-dlp, ffmpeg, deno). Nothing else to install.
 
 ## Staying up to date (automatic)
@@ -47,7 +55,9 @@ Both modes:
 
 1. Copy the link of a video, song, album or playlist (Share → Copy link).
 2. Open Media Downloader. The link is usually already filled in (otherwise click **Paste**).
-3. Pick **Audio (MP3)** or **Video**, click **Download**. When it's done, click **Show in Finder**.
+3. Pick **Audio (MP3)** or **Video** and the folder, click **Add to Queue** (or press Return). Repeat for as
+   many links as you want.
+4. When a row shows ✓, click its magnifying glass (or double-click it) to see the files in Finder.
 
 ## Releases are automatic
 
@@ -68,6 +78,8 @@ The YouTube tests run there because YouTube blocks GitHub's machines ("Sign in t
 3. Runs the end-to-end tests against the built app (`Tests/EndToEndTests`), except the YouTube downloads:
    bundle contents and signature, first launch, error messages, yt-dlp self-update, and the app updating
    itself from a local fake release.
+   (The pre-push hook additionally runs the YouTube ones: single songs, albums, 4K conversion, cancel, a mixed
+   parallel queue, and quitting mid-download.)
 4. Builds for Intel and runs the bundle and launch checks on it (through Rosetta).
 5. If everything passed, tags the next version and publishes the GitHub release. Installed apps update
    themselves from it.
@@ -96,8 +108,9 @@ Local builds are version `0.0.0`, so if opened normally they replace themselves 
 (build with `UPDATE_REPO=` to disable that). Third-party binaries are cached in `vendor/`; delete it to fetch
 fresh copies.
 
-The code is split into `Sources/MediaDownloaderCore` (all the logic: yt-dlp/ffmpeg commands, output parsing,
-conversion, updates) and `Sources/MediaDownloaderApp` (the SwiftUI window). The app's test-only launch
+The code is split into `Sources/MediaDownloaderCore` (all the logic: the download queue and jobs, yt-dlp/ffmpeg
+commands, output parsing, conversion, updates) and `Sources/MediaDownloaderApp` (the SwiftUI window). Queue
+tests drive a fake yt-dlp script, so they run offline in seconds. The app's test-only launch
 arguments are documented in `Sources/MediaDownloaderApp/TestHooks.swift`.
 
 ## Troubleshooting
@@ -107,7 +120,9 @@ arguments are documented in `Sources/MediaDownloaderApp/TestHooks.swift`.
   yt-dlp to the version bundled in the app.
 - Testing from a terminal:
   `"dist/arm64/Media Downloader.app/Contents/MacOS/MediaDownloader" -autostartURL "<link>" -mode video -folder.video /tmp/test`
-  starts a download right away and prints the result.
+  queues a download right away and prints the result; add `-snapshot /tmp/window.png` to save a picture of the
+  window after 5 s. All test arguments are listed in `Sources/MediaDownloaderApp/TestHooks.swift`.
+- The saved queue lives in `~/Library/Application Support/Media Downloader/queue.json`.
 
 ## Credits
 
