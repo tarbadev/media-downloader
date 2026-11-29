@@ -6,7 +6,7 @@
 #   ARCH=universal ./build.sh  # both (bigger app)
 #   NO_DENO=1 ./build.sh       # skip bundling deno (yt-dlp still works, with reduced YouTube support)
 #
-# Other settings (normally set by CI, see .github/workflows/release.yml):
+# Other settings (normally set by CI, see .github/workflows/ci.yml):
 #   VERSION=1.2.3              # app version; the app auto-updates when a newer GitHub release exists
 #   UPDATE_REPO=owner/repo     # GitHub repo whose releases the app updates from ("" disables auto-update)
 #
