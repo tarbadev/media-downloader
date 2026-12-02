@@ -14,6 +14,29 @@ public enum LinkDetector {
     }
 }
 
+/// Decides when to pre-fill the empty link field from the clipboard: once per copy, and never with a link that
+/// was already queued (the clipboard usually still holds it long after it was added).
+public struct ClipboardSuggester {
+    private var handledChange: Int?
+    private var queuedLinks: Set<String> = []
+
+    public init() {}
+
+    /// Remembers a link that was added to the queue, so it isn't suggested again.
+    public mutating func didQueue(_ link: String) {
+        queuedLinks.insert(link.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The media link to put in the field, if the clipboard holds one worth suggesting. `changeCount` is the
+    /// pasteboard's, which changes with every copy; `isQueued` covers links queued in earlier sessions.
+    public mutating func suggestion(clipboard: String?, changeCount: Int, isQueued: (String) -> Bool = { _ in false }) -> String? {
+        guard changeCount != handledChange else { return nil }
+        handledChange = changeCount
+        guard let link = LinkDetector.link(in: clipboard), !queuedLinks.contains(link), !isQueued(link) else { return nil }
+        return link
+    }
+}
+
 public enum FriendlyError {
     /// Turns a yt-dlp error into something a non-technical person can act on.
     public static func message(for error: String) -> String {

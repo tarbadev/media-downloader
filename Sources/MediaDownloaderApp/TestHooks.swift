@@ -39,6 +39,37 @@ enum TestHooks {
         }
     }
 
+    /// Use this named pasteboard instead of the real clipboard, so tests don't touch the user's clipboard.
+    static let pasteboard: NSPasteboard = defaults.string(forKey: "pasteboard").map { NSPasteboard(name: .init($0)) } ?? .general
+
+    /// Act out "copy this link, switch to the app, press Return, clear the list, come back to the app",
+    /// reporting what the link field shows after each step (`{"event": "linkField", "step": …, "value": …}`).
+    static var linkFieldScenario: String? { defaults.string(forKey: "linkFieldScenario") }
+
+    /// The window's link field (the only editable text field).
+    @MainActor
+    static func linkField() -> NSTextField? {
+        func find(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        return NSApp.windows.first { $0.isVisible }?.contentView.flatMap(find)
+    }
+
+    /// Presses Return in the link field, as the user would after pasting a link.
+    @MainActor
+    static func pressReturnInLinkField() {
+        guard let field = linkField(), let window = field.window else { return }
+        window.makeFirstResponder(field)
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+                window.sendEvent(event)
+            }
+        }
+    }
+
     /// Save a PNG of the window here after `snapshotDelay` seconds (default 5), to check the UI without
     /// screen-recording permission.
     static var snapshotPath: String? { defaults.string(forKey: "snapshot") }

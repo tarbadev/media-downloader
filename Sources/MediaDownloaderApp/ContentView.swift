@@ -38,7 +38,7 @@ struct ContentView: View {
         }
         .dropDestination(for: URL.self) { urls, _ in
             for url in urls where url.scheme?.hasPrefix("http") == true {
-                queue.add(url: url.absoluteString, mode: model.mode, folder: model.folder)
+                model.add(url: url.absoluteString)
             }
             return !urls.isEmpty
         }

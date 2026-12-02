@@ -77,6 +77,42 @@ final class LinkDetectorTests: XCTestCase {
     }
 }
 
+final class ClipboardSuggesterTests: XCTestCase {
+    private let link = "https://www.youtube.com/watch?v=abc"
+
+    func testSuggestsACopiedLinkOncePerCopy() {
+        var suggester = ClipboardSuggester()
+        XCTAssertEqual(suggester.suggestion(clipboard: link, changeCount: 1), link)
+        XCTAssertNil(suggester.suggestion(clipboard: link, changeCount: 1), "same copy: the user may have emptied the field on purpose")
+        XCTAssertEqual(suggester.suggestion(clipboard: link, changeCount: 2), link, "copied again")
+    }
+
+    func testNeverSuggestsAQueuedLink() {
+        var suggester = ClipboardSuggester()
+        XCTAssertEqual(suggester.suggestion(clipboard: link, changeCount: 1), link)
+        suggester.didQueue(link + "\n")
+        XCTAssertNil(suggester.suggestion(clipboard: link, changeCount: 2), "copied again after queuing it")
+        XCTAssertEqual(suggester.suggestion(clipboard: "https://youtu.be/other", changeCount: 3), "https://youtu.be/other")
+    }
+
+    func testQueuedLinkPastedByHandIsNotSuggestedEither() {
+        var suggester = ClipboardSuggester()
+        suggester.didQueue(link)  // pasted with ⌘V, never suggested
+        XCTAssertNil(suggester.suggestion(clipboard: link, changeCount: 7))
+    }
+
+    func testSkipsLinksAlreadyInTheQueue() {
+        var suggester = ClipboardSuggester()
+        XCTAssertNil(suggester.suggestion(clipboard: link, changeCount: 1, isQueued: { $0 == self.link }))
+    }
+
+    func testIgnoresNonMediaClipboardContent() {
+        var suggester = ClipboardSuggester()
+        XCTAssertNil(suggester.suggestion(clipboard: "hello", changeCount: 1))
+        XCTAssertNil(suggester.suggestion(clipboard: nil, changeCount: 2))
+    }
+}
+
 final class FriendlyErrorTests: XCTestCase {
     func testKnownErrors() {
         XCTAssertTrue(FriendlyError.message(for: "'not a link' is not a valid URL. Set --default-search").contains("isn't supported"))

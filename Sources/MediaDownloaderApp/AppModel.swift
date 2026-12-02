@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
     let queue: DownloadQueue
     let tools: ToolPaths
     private let prefs = Preferences()
+    private var clipboardSuggester = ClipboardSuggester()
     private var hooksStarted = false
 
     init() {
@@ -71,18 +72,31 @@ final class AppModel: ObservableObject {
 
     var canAdd: Bool { !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    /// Adds the link in the field to the queue with the chosen mode and folder.
+    /// Adds the link in the field to the queue with the chosen mode and folder, and empties the field.
     func add() {
         guard canAdd else { return }
-        queue.add(url: link, mode: mode, folder: folder)
+        add(url: link)
         link = ""
     }
 
-    /// Pre-fills the link field when the clipboard holds a media link that isn't already queued.
+    /// Adds a link to the queue with the chosen mode and folder.
+    func add(url: String) {
+        queue.add(url: url, mode: mode, folder: folder)
+        clipboardSuggester.didQueue(url)
+    }
+
+    /// Pre-fills the empty link field with a newly copied media link that hasn't been queued yet.
+    /// `force` (the Paste button) takes any web link on the clipboard, even into a filled field.
     func fillFromClipboard(force: Bool = false) {
-        guard force || link.isEmpty,
-              let text = LinkDetector.link(in: NSPasteboard.general.string(forType: .string), anyHost: force) else { return }
-        if force || !queue.items.contains(where: { $0.url == text }) { link = text }
+        let pasteboard = TestHooks.pasteboard
+        let clipboard = pasteboard.string(forType: .string)
+        if force {
+            if let text = LinkDetector.link(in: clipboard, anyHost: true) { link = text }
+        } else if link.isEmpty, let text = clipboardSuggester.suggestion(
+            clipboard: clipboard, changeCount: pasteboard.changeCount,
+            isQueued: { [queue] url in queue.items.contains { $0.url == url } }) {
+            link = text
+        }
     }
 
     func chooseFolder() {
@@ -109,8 +123,8 @@ final class AppModel: ObservableObject {
     }
 
     func copyLink(_ item: QueueItem) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(item.url, forType: .string)
+        TestHooks.pasteboard.clearContents()
+        TestHooks.pasteboard.setString(item.url, forType: .string)
     }
 
     // MARK: Test hooks
@@ -133,9 +147,44 @@ final class AppModel: ObservableObject {
             added = true
         }
         hooksStarted = added
+        if let links = TestHooks.linkFieldScenario?.split(separator: " ").map(String.init), links.count == 2 {
+            Task { await runLinkFieldScenario(first: links[0], second: links[1]) }
+        }
         if added, let delay = TestHooks.cancelAfter {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.queue.cancelAll() }
         }
+    }
+
+    /// See `TestHooks.linkFieldScenario`.
+    private func runLinkFieldScenario(first: String, second: String) async {
+        let pasteboard = TestHooks.pasteboard
+        func copy(_ text: String) {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+        }
+        func switchBackToApp() {
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        }
+        func report(_ step: String) async {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            let field = TestHooks.linkField()
+            TestHooks.report(["event": "linkField", "step": step, "queued": queue.items.count,
+                              "value": field.map { $0.currentEditor()?.string ?? $0.stringValue } ?? NSNull()])
+        }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        copy(first)
+        switchBackToApp()
+        await report("copied")
+        TestHooks.pressReturnInLinkField()
+        await report("added")
+        switchBackToApp()
+        await report("cameBack")
+        for item in queue.items { queue.remove(item.id) }
+        switchBackToApp()
+        await report("listCleared")
+        copy(second)
+        switchBackToApp()
+        await report("copiedAnother")
     }
 
     private func report(_ item: QueueItem) {
